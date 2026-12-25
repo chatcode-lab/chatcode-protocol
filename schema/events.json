@@ -1,0 +1,558 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://chatcode.dev/protocol/events",
+  "title": "Gateway Events",
+  "description": "JSON text frames sent from gateway → control plane",
+  "definitions": {
+    "BaseEvent": {
+      "type": "object",
+      "required": ["type", "schema_version"],
+      "properties": {
+        "type": { "type": "string" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        }
+      }
+    },
+
+    "Ack": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "ack" },
+        "request_id": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "path": {
+          "type": "string",
+          "description": "Actual workspace-relative saved path after file.upload.end, including any collision suffix"
+        },
+        "absolute_path": { "type": "string", "description": "Absolute saved upload path for terminal references across folder changes" },
+        "error_code": {
+          "type": "string",
+          "description": "Structured error code if ok=false"
+        },
+        "error": {
+          "type": "string",
+          "description": "Error message if ok=false"
+        }
+      },
+      "required": ["type", "request_id", "ok"]
+    },
+
+    "GatewayHello": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "gateway.hello" },
+        "gateway_id": { "type": "string" },
+        "version": { "type": "string" },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "hostname": { "type": "string" },
+        "go_version": { "type": "string" },
+        "bootstrap_token": { "type": "string" },
+        "system_info": {
+          "type": "object",
+          "properties": {
+            "os": { "type": "string" },
+            "gateway_user": { "type": "string" },
+            "workspace_dir": { "type": "string" },
+            "os_name": { "type": "string" },
+            "os_version": { "type": "string" },
+            "arch": { "type": "string" },
+            "cpus": { "type": "integer", "minimum": 1 },
+            "ram_total_bytes": { "type": "integer", "minimum": 0 },
+            "disk_total_bytes": { "type": "integer", "minimum": 0 },
+            "vendor": { "type": "string" },
+            "model": { "type": "string" },
+            "model_code": { "type": "string" },
+            "chip": { "type": "string" },
+            "device_class": { "type": "string" },
+            "connection_type": { "type": "string" },
+            "network_iface": { "type": "string" },
+            "link_speed_mbps": { "type": "integer", "minimum": 0 },
+            "wifi_standard": { "type": "string" },
+            "sleep_disabled": { "type": "boolean" },
+            "sleep_minutes": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["os", "arch", "cpus", "ram_total_bytes", "disk_total_bytes"]
+        },
+        "active_sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "session_id": { "type": "string" },
+              "last_activity_at": { "type": "string", "format": "date-time" },
+              "workdir": { "type": "string", "description": "Last confirmed workspace-relative directory. Empty means workspace root." }
+            },
+            "required": ["session_id", "last_activity_at"]
+          }
+        }
+      },
+      "required": ["type", "gateway_id", "version", "hostname", "system_info"]
+    },
+
+    "GatewayHealth": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "gateway.health" },
+        "request_id": { "type": "string", "description": "Echoed only for gateway.health.get" },
+        "gateway_id": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "cpu_percent_5m": { "type": "number", "minimum": 0, "maximum": 100 },
+        "swap_used_bytes": { "type": "integer", "minimum": 0 },
+        "cpu_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "ram_used_bytes": { "type": "integer" },
+        "ram_total_bytes": { "type": "integer" },
+        "disk_used_bytes": { "type": "integer" },
+        "disk_total_bytes": { "type": "integer" },
+        "uptime_seconds": { "type": "integer" },
+        "active_sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "session_id": { "type": "string" },
+              "last_activity_at": { "type": "string", "format": "date-time" },
+              "workdir": { "type": "string", "description": "Last confirmed workspace-relative directory. Empty means workspace root." }
+            },
+            "required": ["session_id", "last_activity_at"]
+          }
+        }
+      },
+      "required": ["type", "gateway_id", "timestamp"]
+    },
+
+    "SessionStarted": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.started" },
+        "request_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "pid": { "type": "integer" }
+      },
+      "required": ["type", "request_id", "session_id"]
+    },
+
+    "SessionEnded": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.ended" },
+        "session_id": { "type": "string" },
+        "exit_code": { "type": "integer" }
+      },
+      "required": ["type", "session_id"]
+    },
+
+    "SessionError": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.error" },
+        "session_id": { "type": "string" },
+        "code": {
+          "type": "string",
+          "description": "Optional structured code for client behavior; message remains in error"
+        },
+        "error": { "type": "string" }
+      },
+      "required": ["type", "session_id", "error"]
+    },
+
+    "SessionTerminalModes": {
+      "type": "object",
+      "properties": {
+        "mouse_tracking": {
+          "type": "string",
+          "enum": ["none", "normal", "button", "any"],
+          "description": "Application-requested tmux mouse tracking protocol"
+        },
+        "mouse_encoding": {
+          "type": "string",
+          "enum": ["default", "sgr"],
+          "description": "Application-requested mouse report encoding supported by the browser terminal"
+        },
+        "application_cursor_keys": { "type": "boolean" },
+        "application_keypad": { "type": "boolean" },
+        "insert": { "type": "boolean" },
+        "wraparound": { "type": "boolean" },
+        "focus_reporting": { "type": "boolean" }
+      },
+      "required": [
+        "mouse_tracking",
+        "mouse_encoding",
+        "application_cursor_keys",
+        "application_keypad",
+        "insert",
+        "wraparound"
+      ]
+    },
+
+    "SessionSnapshot": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.snapshot" },
+        "request_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "content": {
+          "type": "string",
+          "description": "Terminal content from tmux capture-pane -p"
+        },
+        "max_upload_bytes": {
+          "type": "integer", "minimum": 1,
+          "description": "Maximum browser upload size accepted by this gateway. Older gateways omit this and accept 20 MiB."
+        },
+        "cols": { "type": "integer" },
+        "rows": { "type": "integer" },
+        "cursor_x": {
+          "type": "integer",
+          "description": "0-based cursor column in current visible pane"
+        },
+        "cursor_y": {
+          "type": "integer",
+          "description": "0-based cursor row in current visible pane"
+        },
+        "cursor_visible": {
+          "type": "boolean",
+          "description": "True when cursor should be visible; false hides cursor"
+        },
+        "alternate_on": {
+          "type": "boolean",
+          "description": "True when the tmux pane is currently using the alternate screen buffer"
+        },
+        "terminal_modes": { "$ref": "#/definitions/SessionTerminalModes" }
+      },
+      "required": ["type", "session_id", "content"]
+    },
+
+    "SessionAgentMessage": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.agent_message" },
+        "session_id": { "type": "string" },
+        "agent_type": { "type": "string", "enum": ["claude-code", "codex", "antigravity"] },
+        "source": { "type": "string", "enum": ["claude_transcript", "codex_transcript", "antigravity_transcript"] },
+        "phase": { "type": "string", "enum": ["start", "progress", "question", "question_resolved", "done", "plan", "prompt", "cancelled"] },
+        "progress_kind": { "type": "string", "enum": ["text", "tool"] },
+        "body": { "type": "string" },
+        "message_id": { "type": "string" },
+        "turn_id": { "type": "string" },
+        "transcript_path_hash": { "type": "string" },
+        "transcript_offset": { "type": "integer", "minimum": 0 },
+        "format": { "type": "string", "enum": ["plain", "markdown"] },
+        "question": { "$ref": "#/definitions/SessionAgentQuestion" },
+        "model": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "session_id", "agent_type", "source", "body"]
+    },
+
+    "SessionAgentQuestionOption": {
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "description": { "type": "string" },
+        "value": { "type": "string" }
+      },
+      "required": ["label", "value"]
+    },
+
+    "SessionAgentQuestionItem": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "header": { "type": "string" },
+        "question": { "type": "string" },
+        "multiSelect": { "type": "boolean" },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SessionAgentQuestionOption" }
+        }
+      },
+      "required": ["question", "options"]
+    },
+
+    "SessionAgentQuestion": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["choice", "permission"] },
+        "id": { "type": "string" },
+        "answer_mode": { "type": "string", "enum": ["terminal", "hook"] },
+        "header": { "type": "string" },
+        "question": { "type": "string" },
+        "tool_name": { "type": "string" },
+        "tool_input": { "type": "object" },
+        "permission_suggestions": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SessionAgentQuestionOption" }
+        },
+        "questions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SessionAgentQuestionItem" }
+        },
+        "cancel_value": { "type": "string", "enum": ["escape"] }
+      },
+      "required": ["kind", "id", "question", "options"]
+    },
+
+    "SessionAgentUsage": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.agent_usage" },
+        "session_id": { "type": "string" },
+        "agent_type": { "type": "string", "enum": ["claude-code", "codex"] },
+        "source": { "type": "string", "enum": ["claude_transcript", "codex_transcript"] },
+        "turn_id": { "type": "string" },
+        "message_id": { "type": "string" },
+        "transcript_path_hash": { "type": "string" },
+        "transcript_offset": { "type": "integer", "minimum": 0 },
+        "model": { "type": "string" },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "cache_read_input_tokens": { "type": "integer", "minimum": 0 },
+        "cache_creation_input_tokens": { "type": "integer", "minimum": 0 },
+        "reasoning_output_tokens": { "type": "integer", "minimum": 0 },
+        "total_tokens": { "type": "integer", "minimum": 1 },
+        "raw_usage_json": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "session_id", "agent_type", "source", "total_tokens"]
+    },
+
+    "SessionResized": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.resized" },
+        "session_id": { "type": "string" },
+        "cols": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 },
+        "terminal_client_id": {
+          "type": "string",
+          "description": "Stable browser terminal client identifier for the resize initiator"
+        }
+      },
+      "required": ["type", "session_id", "cols", "rows"]
+    },
+
+    "SessionControlChanged": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "session.control_changed" },
+        "session_id": { "type": "string" },
+        "terminal_client_id": {
+          "type": "string",
+          "description": "Stable browser terminal client identifier for the active writer"
+        }
+      },
+      "required": ["type", "session_id"]
+    },
+
+    "FileContentBegin": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "file.content.begin" },
+        "transfer_id": { "type": "string" },
+        "path": { "type": "string" },
+        "size": { "type": "integer" },
+        "total_chunks": { "type": "integer" }
+      },
+      "required": ["type", "transfer_id", "path", "size", "total_chunks"]
+    },
+
+    "FileContentChunk": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "file.content.chunk" },
+        "transfer_id": { "type": "string" },
+        "seq": { "type": "integer" },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded chunk bytes"
+        }
+      },
+      "required": ["type", "transfer_id", "seq", "data"]
+    },
+
+    "FileContentEnd": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "file.content.end" },
+        "transfer_id": { "type": "string" }
+      },
+      "required": ["type", "transfer_id"]
+    },
+
+    "AgentInstalled": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "agent.installed" },
+        "request_id": { "type": "string" },
+        "agent": { "type": "string" },
+        "version": { "type": "string" }
+      },
+      "required": ["type", "request_id", "agent"]
+    },
+
+    "AgentInstallationStatus": {
+      "type": "object",
+      "properties": {
+        "request_id": { "type": "string" },
+        "agent": { "type": "string" },
+        "status": { "enum": ["running", "succeeded", "failed"] },
+        "error": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["request_id", "agent", "status"]
+    },
+
+    "AgentsStatus": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "agents.status" },
+        "request_id": { "type": "string" },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "agent": { "type": "string" },
+              "binary": { "type": "string" },
+              "installed": { "type": "boolean" },
+              "version": { "type": "string" }
+            },
+            "required": ["agent", "binary", "installed"]
+          }
+        },
+        "installations": {
+          "type": "array",
+          "maxItems": 32,
+          "description": "Recent results owned by the current gateway process, correlated with agents.install request IDs",
+          "items": { "$ref": "#/definitions/AgentInstallationStatus" }
+        }
+      },
+      "required": ["type", "request_id", "agents"]
+    },
+
+    "SessionsStatus": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "sessions.status" },
+        "request_id": { "type": "string" },
+        "active_sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "session_id": { "type": "string" },
+              "last_activity_at": { "type": "string", "format": "date-time" },
+              "workdir": { "type": "string", "description": "Last confirmed workspace-relative directory. Empty means workspace root." }
+            },
+            "required": ["session_id", "last_activity_at"]
+          }
+        }
+      },
+      "required": ["type", "request_id", "active_sessions"]
+    },
+
+    "WorkspaceFolders": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "workspace.folders" },
+        "session_folders": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "missing": { "const": true }
+            }
+          }
+        },
+        "request_id": { "type": "string" },
+        "folders": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["type", "request_id", "folders"]
+    },
+
+    "DebugTraceDump": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "debug.trace.dump" },
+        "request_id": { "type": "string" },
+        "gateway_enabled": { "type": "boolean" },
+        "sessions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": { "type": "string", "format": "date-time" },
+              "component": { "type": "string" },
+              "scope": { "type": "string", "enum": ["gateway", "session"] },
+              "session_id": { "type": "string" },
+              "event": { "type": "string" },
+              "fields": { "type": "object", "additionalProperties": true }
+            },
+            "required": ["time", "component", "scope", "event"]
+          }
+        }
+      },
+      "required": ["type", "request_id", "gateway_enabled", "sessions", "entries"]
+    },
+
+    "GatewayUpdated": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "gateway.updated" },
+        "request_id": { "type": "string" },
+        "version": { "type": "string" }
+      },
+      "required": ["type", "request_id", "version"]
+    },
+
+    "GatewayUpdateFailed": {
+      "allOf": [{ "$ref": "#/definitions/BaseEvent" }],
+      "properties": {
+        "type": { "const": "gateway.update_failed" },
+        "request_id": { "type": "string" },
+        "error": { "type": "string" }
+      },
+      "required": ["type", "request_id", "error"]
+    }
+  },
+
+  "oneOf": [
+    { "$ref": "#/definitions/Ack" },
+    { "$ref": "#/definitions/GatewayHello" },
+    { "$ref": "#/definitions/GatewayHealth" },
+    { "$ref": "#/definitions/SessionStarted" },
+    { "$ref": "#/definitions/SessionEnded" },
+    { "$ref": "#/definitions/SessionError" },
+    { "$ref": "#/definitions/SessionSnapshot" },
+    { "$ref": "#/definitions/SessionAgentMessage" },
+    { "$ref": "#/definitions/SessionAgentUsage" },
+    { "$ref": "#/definitions/SessionResized" },
+    { "$ref": "#/definitions/SessionControlChanged" },
+    { "$ref": "#/definitions/FileContentBegin" },
+    { "$ref": "#/definitions/FileContentChunk" },
+    { "$ref": "#/definitions/FileContentEnd" },
+    { "$ref": "#/definitions/AgentInstalled" },
+    { "$ref": "#/definitions/AgentsStatus" },
+    { "$ref": "#/definitions/SessionsStatus" },
+    { "$ref": "#/definitions/WorkspaceFolders" },
+    { "$ref": "#/definitions/DebugTraceDump" },
+    { "$ref": "#/definitions/GatewayUpdated" },
+    { "$ref": "#/definitions/GatewayUpdateFailed" }
+  ]
+}

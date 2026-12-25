@@ -1,0 +1,382 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://chatcode.dev/protocol/commands",
+  "title": "Gateway Commands",
+  "description": "JSON text frames sent from control plane → gateway",
+  "definitions": {
+    "BaseCommand": {
+      "type": "object",
+      "required": ["type", "schema_version", "request_id"],
+      "properties": {
+        "type": { "type": "string" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        },
+        "request_id": {
+          "type": "string",
+          "description": "Unique ID echoed back in the ack/response"
+        }
+      }
+    },
+
+    "SessionCreate": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.create" },
+        "session_id": { "type": "string" },
+        "name": { "type": "string" },
+        "workdir": { "type": "string" },
+        "agent": {
+          "type": "string",
+          "enum": ["claude-code", "codex", "gemini", "antigravity", "kimi", "pi", "grok", "opencode", "none"],
+          "default": "claude-code"
+        },
+        "agent_config": {
+          "type": "object",
+          "description": "Overrides for default agent instructions",
+          "properties": {
+            "claude_md": { "type": "string" },
+            "agents_md": { "type": "string" }
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Extra environment variables for the session"
+        }
+      },
+      "required": ["type", "request_id", "session_id", "name", "workdir"]
+    },
+
+    "SessionInput": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.input" },
+        "session_id": { "type": "string" },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded input bytes"
+        }
+      },
+      "required": ["type", "request_id", "session_id", "data"]
+    },
+
+    "SessionMouse": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "description": "Ephemeral mouse input. It is forwarded only over a live gateway socket and is never queued or replayed after reconnect.",
+      "properties": {
+        "type": { "const": "session.mouse" },
+        "session_id": { "type": "string" },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded raw mouse-report bytes"
+        }
+      },
+      "required": ["type", "request_id", "session_id", "data"]
+    },
+
+    "SessionFocus": {
+      "type": "object",
+      "description": "Ephemeral terminal focus state. It is never acknowledged, queued, or replayed.",
+      "properties": {
+        "type": { "const": "session.focus" },
+        "schema_version": { "type": "string" },
+        "session_id": { "type": "string" },
+        "focused": { "type": "boolean" }
+      },
+      "required": ["type", "schema_version", "session_id", "focused"]
+    },
+
+    "SessionPaste": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.paste" },
+        "session_id": { "type": "string" },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded pasted bytes"
+        }
+      },
+      "required": ["type", "request_id", "session_id", "data"]
+    },
+
+    "SessionResize": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.resize" },
+        "session_id": { "type": "string" },
+        "cols": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["type", "request_id", "session_id", "cols", "rows"]
+    },
+
+    "SessionTakeControl": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.take_control" },
+        "session_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "session_id"]
+    },
+
+    "SessionEnd": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.end" },
+        "session_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "session_id"]
+    },
+
+    "SessionSnapshot": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "session.snapshot" },
+        "session_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "session_id"]
+    },
+
+    "ClaudePermissionAnswer": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "claude.permission.answer" },
+        "session_id": { "type": "string" },
+        "hook_request_id": { "type": "string" },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "behavior": { "type": "string", "enum": ["allow", "deny"] },
+            "message": { "type": "string" },
+            "interrupt": { "type": "boolean" },
+            "updatedPermissions": {
+              "type": "array",
+              "items": { "type": "object" }
+            },
+            "answers": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            }
+          },
+          "required": ["behavior"]
+        }
+      },
+      "required": ["type", "request_id", "session_id", "hook_request_id", "decision"]
+    },
+
+    "FileUploadBegin": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "file.upload.begin" },
+        "transfer_id": { "type": "string" },
+        "dest_path": { "type": "string" },
+        "session_id": { "type": "string" },
+        "follow_session_workdir": { "type": "boolean" },
+        "size": { "type": "integer", "description": "Total file size in bytes" },
+        "total_chunks": { "type": "integer" }
+      },
+      "required": ["type", "request_id", "transfer_id", "dest_path", "size", "total_chunks"]
+    },
+
+    "FileUploadChunk": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "file.upload.chunk" },
+        "transfer_id": { "type": "string" },
+        "seq": { "type": "integer" },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded chunk bytes"
+        }
+      },
+      "required": ["type", "request_id", "transfer_id", "seq", "data"]
+    },
+
+    "FileUploadEnd": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "file.upload.end" },
+        "transfer_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "transfer_id"]
+    },
+
+    "FileDownload": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "file.download" },
+        "transfer_id": { "type": "string" },
+        "path": { "type": "string" }
+      },
+      "required": ["type", "request_id", "transfer_id", "path"]
+    },
+
+    "FileCancel": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "file.cancel" },
+        "transfer_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "transfer_id"]
+    },
+
+    "AgentsInstall": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "agents.install" },
+        "agent": {
+          "type": "string",
+          "enum": ["claude-code", "codex", "gemini", "antigravity", "kimi", "pi", "grok", "opencode"]
+        }
+      },
+      "required": ["type", "request_id", "agent"]
+    },
+
+    "AgentsList": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "agents.list" }
+      },
+      "required": ["type", "request_id"]
+    },
+
+    "SessionsList": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "sessions.list" }
+      },
+      "required": ["type", "request_id"]
+    },
+
+    "WorkspaceList": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "workspace.list" },
+        "session_workdirs": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "required": ["type", "request_id"]
+    },
+
+    "DebugTraceConfigure": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "debug.trace.configure" },
+        "scope": { "type": "string", "enum": ["gateway", "session"] },
+        "enabled": { "type": "boolean" },
+        "session_id": { "type": "string" }
+      },
+      "required": ["type", "request_id", "scope", "enabled"]
+    },
+
+    "DebugTraceDump": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "debug.trace.dump" },
+        "session_id": { "type": "string" }
+      },
+      "required": ["type", "request_id"]
+    },
+
+    "RealtimeStatus": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "realtime.status" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        },
+        "active": { "type": "boolean" },
+        "subscribers": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["type", "schema_version", "active", "subscribers"]
+    },
+
+    "GatewayHealthGet": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": { "type": { "const": "gateway.health.get" } }
+    },
+
+    "GatewayHelloAck": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "gateway.hello_ack" },
+        "pulse_pong": { "type": "boolean", "description": "The control plane replies to gateway.pulse with pong" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        }
+      },
+      "required": ["type", "schema_version"]
+    },
+
+    "GatewayReconnect": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "gateway.reconnect" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        },
+        "reason": { "type": "string" }
+      },
+      "required": ["type", "schema_version", "reason"]
+    },
+
+    "GatewayPulse": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "gateway.pulse" },
+        "schema_version": {
+          "type": "string",
+          "description": "Protocol schema version, e.g. \"1\""
+        },
+        "gateway_id": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["type", "schema_version", "gateway_id", "timestamp"]
+    },
+
+    "GatewayUpdate": {
+      "allOf": [{ "$ref": "#/definitions/BaseCommand" }],
+      "properties": {
+        "type": { "const": "gateway.update" },
+        "url": { "type": "string", "description": "Download URL for new binary" },
+        "sha256": { "type": "string", "description": "Expected SHA-256 hex digest" },
+        "version": { "type": "string" }
+      },
+      "required": ["type", "request_id", "url", "sha256", "version"]
+    }
+  },
+
+  "oneOf": [
+      { "$ref": "#/definitions/SessionCreate" },
+      { "$ref": "#/definitions/SessionInput" },
+      { "$ref": "#/definitions/SessionMouse" },
+      { "$ref": "#/definitions/SessionFocus" },
+      { "$ref": "#/definitions/SessionPaste" },
+      { "$ref": "#/definitions/SessionResize" },
+      { "$ref": "#/definitions/SessionTakeControl" },
+    { "$ref": "#/definitions/SessionEnd" },
+    { "$ref": "#/definitions/SessionSnapshot" },
+    { "$ref": "#/definitions/ClaudePermissionAnswer" },
+    { "$ref": "#/definitions/FileUploadBegin" },
+    { "$ref": "#/definitions/FileUploadChunk" },
+    { "$ref": "#/definitions/FileUploadEnd" },
+    { "$ref": "#/definitions/FileDownload" },
+    { "$ref": "#/definitions/FileCancel" },
+    { "$ref": "#/definitions/AgentsInstall" },
+    { "$ref": "#/definitions/AgentsList" },
+    { "$ref": "#/definitions/SessionsList" },
+    { "$ref": "#/definitions/WorkspaceList" },
+    { "$ref": "#/definitions/DebugTraceConfigure" },
+    { "$ref": "#/definitions/DebugTraceDump" },
+    { "$ref": "#/definitions/RealtimeStatus" },
+    { "$ref": "#/definitions/GatewayHealthGet" },
+    { "$ref": "#/definitions/GatewayHelloAck" },
+    { "$ref": "#/definitions/GatewayReconnect" },
+    { "$ref": "#/definitions/GatewayPulse" },
+    { "$ref": "#/definitions/GatewayUpdate" }
+  ]
+}
